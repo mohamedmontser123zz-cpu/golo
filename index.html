@@ -75,6 +75,7 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
     <span id="hwStatusText">غير متصل بالمتحكم</span>
   </button>
   <div class="flex items-center gap-2">
+    <button id="installBtn" onclick="installApp()" class="hidden px-3 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-[0_0_12px_rgba(16,185,129,0.6)]">📲 تثبيت</button>
     <button id="wakeModeBtn" onclick="toggleWakeWordOnly()" class="px-2.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-700/60 text-[11px] font-bold text-cyan-300">نداء: جولو</button>
     <button id="langBtn" onclick="toggleLanguage()" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-semibold text-cyan-400">EN / عربي</button>
     <button onclick="toggleDrawer(true)" aria-label="الإعدادات" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-zinc-300">⚙</button>
@@ -243,6 +244,37 @@ window.addEventListener('DOMContentLoaded', () => {
   startBlinkingLoop();
   setupEyeTracking();
   initSpeechRecognition();
+});
+
+// ================= تثبيت جولو كتطبيق على الموبايل =================
+let installPrompt = null;
+
+// الخدمة اللي في الخلفية (sw.js) بتشتغل بس من موقع https
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(e => console.log('SW failed:', e));
+}
+
+// Chrome بيقول إن جولو ينفع يتثبت: نظهر زرار التثبيت
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  $('installBtn').classList.remove('hidden');
+});
+
+async function installApp() {
+  if (!installPrompt) {
+    showToast('من قائمة Chrome ⋮ اختار "تثبيت التطبيق"');
+    return;
+  }
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $('installBtn').classList.add('hidden');
+}
+
+window.addEventListener('appinstalled', () => {
+  $('installBtn').classList.add('hidden');
+  showToast('تم تثبيت جولو على الموبايل');
 });
 
 // ================= واجهة عامة =================
