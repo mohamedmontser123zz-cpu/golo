@@ -578,11 +578,9 @@ function speakReply(text) {
       resumeListening();
     }, AFTER_SPEAK_MS);
   };
-  safety = setTimeout(done, text.length * 150 + 8000); // احتياطي لو النطق علّق
+  safety = setTimeout(done, text.length * 150 + 15000); // احتياطي لو النطق علّق
 
-  if (!('speechSynthesis' in window)) { setTimeout(done, 2500); return; }
-
-  speechSynthesis.cancel();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
   const parts = splitSentences(text);
   let i = 0;
   const speakNext = () => {
@@ -604,9 +602,104 @@ function speakReply(text) {
   const startWhenMicOff = (tries = 0) => {
     if (finished || myTurn !== state.speakId) return;
     if (state.isListening && tries < 30) { setTimeout(() => startWhenMicOff(tries + 1), 50); return; }
-    setTimeout(speakNext, 300);   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+    setTimeout(async () => {   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+      if (finished || myTurn !== state.speakId) return;
+      if (await needGroqVoice()) speakWithGroq(text, myTurn, done);
+      else if ('speechSynthesis' in window) speakNext();
+      else setTimeout(done, 2500);
+    }, 300);
   };
   startWhenMicOff();
+}
+
+// ================= صوت عربي من Groq (لو الجهاز مفيهوش صوت عربي) =================
+const GROQ_TTS_URL = 'https://api.groq.com/openai/v1/audio/speech';
+const GROQ_TTS_MODEL = 'canopylabs/orpheus-arabic-saudi';  // لهجة سعودية، موديل تجريبي (preview)
+let groqVoice = 'fahad';   // الأصوات: Abdullah, Fahad, Sultan, Lulwa, Noura, Aisha
+let currentAudio = null;
+let voicesReady = null;
+
+// الأصوات بتتحمّل متأخر شوية في Chrome، فبنستناها (لحد ثانية ونص)
+function waitForVoices() {
+  if (!('speechSynthesis' in window)) return Promise.resolve([]);
+  if (!voicesReady) voicesReady = new Promise(resolve => {
+    if (speechSynthesis.getVoices().length) return resolve();
+    speechSynthesis.addEventListener('voiceschanged', () => resolve(), { once: true });
+    setTimeout(resolve, 1500);
+  });
+  return voicesReady.then(() => speechSynthesis.getVoices());
+}
+
+// نستخدم صوت Groq بس لو الكلام عربي والجهاز مفيهوش صوت عربي ومفتاح Groq موجود
+async function needGroqVoice() {
+  if (state.lang !== 'ar' || !state.apiKey) return false;
+  await waitForVoices();
+  return !pickArabicVoice();
+}
+
+// Groq بياخد أقل من 200 حرف في المرة، فبنقسم الرد لحتت
+function chunkForTts(text, max = 190) {
+  const out = [];
+  let cur = '';
+  for (let s of splitSentences(text)) {
+    while (s.length > max) {   // جملة طويلة جداً: نقطعها عند آخر مسافة
+      const cut = s.lastIndexOf(' ', max) > 0 ? s.lastIndexOf(' ', max) : max;
+      if (cur) { out.push(cur); cur = ''; }
+      out.push(s.slice(0, cut).trim());
+      s = s.slice(cut).trim();
+    }
+    const joined = cur ? cur + ' ' + s : s;
+    if (joined.length <= max) cur = joined;
+    else { out.push(cur); cur = s; }
+  }
+  if (cur) out.push(cur);
+  return out.filter(Boolean);
+}
+
+async function groqSpeechUrl(text) {
+  const tryVoice = async voice => fetch(GROQ_TTS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+    body: JSON.stringify({ model: GROQ_TTS_MODEL, input: text, voice, response_format: 'wav' })
+  });
+  let res = await tryVoice(groqVoice);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const msg = err.error?.message || ('HTTP ' + res.status);
+    // لو اسم الصوت محتاج حرف كبير (Fahad بدل fahad) نجرب تاني مرة واحدة
+    const capital = groqVoice[0].toUpperCase() + groqVoice.slice(1);
+    if (!/voice/i.test(msg) || capital === groqVoice) throw new Error(msg);
+    res = await tryVoice(capital);
+    if (!res.ok) {
+      const err2 = await res.json().catch(() => ({}));
+      throw new Error(err2.error?.message || ('HTTP ' + res.status));
+    }
+    groqVoice = capital;
+  }
+  return URL.createObjectURL(await res.blob());
+}
+
+async function speakWithGroq(text, myTurn, done) {
+  appendLog('VOICE: using Groq Arabic voice (' + groqVoice + ')');
+  for (const part of chunkForTts(text)) {
+    if (myTurn !== state.speakId) return;
+    try {
+      const url = await groqSpeechUrl(part);
+      if (myTurn !== state.speakId) { URL.revokeObjectURL(url); return; }
+      await new Promise(resolve => {
+        const a = new Audio(url);
+        currentAudio = a;
+        a.onended = a.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+        a.play().catch(e => { appendLog('VOICE ERROR (play): ' + e.message); resolve(); });
+      });
+    } catch (e) {
+      appendLog('VOICE ERROR (Groq): ' + e.message);
+      showToast('صوت Groq مش شغال: ' + e.message);
+      break;
+    }
+  }
+  currentAudio = null;
+  done();
 }
 
 // Chrome على الموبايل بيمنع الكلام لحد ما المستخدم يضغط على حاجة، فأول ضغطة بتفتح الصوت
@@ -618,34 +711,24 @@ function unlockSpeech() {
   speechSynthesis.speak(u);
 }
 
-// زرار "اختبر الصوت" في الإعدادات: بيقول جملة ويكتب في السجل إيه اللي حصل
-function testVoice() {
-  if (!('speechSynthesis' in window)) {
-    appendLog('VOICE: not supported in this browser');
-    showToast('المتصفح ده مفيهوش صوت، استخدم Chrome');
-    return;
-  }
-  if (recognition && state.isListening) { try { recognition.abort(); } catch (e) {} }  // المايك بيكتم السماعة
-  const voices = speechSynthesis.getVoices();
+// زرار "اختبر الصوت" في الإعدادات: بيكتب في السجل الأصوات اللي على الجهاز وبيقول جملة
+async function testVoice() {
+  unlockSpeech();
+  const voices = await waitForVoices();
   const ar = pickArabicVoice();
-  appendLog(`VOICE: ${voices.length} voices, Arabic: ${ar ? ar.name + ' (' + ar.lang + ')' : 'NONE'}`);
-  if (!ar && state.lang === 'ar') showToast('مفيش صوت عربي على الموبايل، ثبّته من إعدادات تحويل النص إلى كلام');
-
-  if (speechSynthesis.speaking) speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(state.lang === 'ar' ? 'أهلاً، أنا جولو. صوتي شغّال.' : 'Hello, I am Golo. My voice works.');
-  if (state.lang === 'ar') { if (ar) u.voice = ar; u.lang = ar ? ar.lang : 'ar-EG'; }
-  else u.lang = 'en-US';
-  u.onstart = () => appendLog('VOICE: started speaking');
-  u.onend = () => appendLog('VOICE: finished');
-  u.onerror = e => appendLog('VOICE ERROR: ' + (e.error || 'unknown'));
-  speechSynthesis.speak(u);
-  state.speechUnlocked = true;
+  appendLog(`VOICE: ${voices.length} voices on this device, Arabic: ${ar ? ar.name + ' (' + ar.lang + ')' : 'NONE'}`);
+  if (!ar && state.lang === 'ar') {
+    if (state.apiKey) appendLog('VOICE: no Arabic voice here, Golo will use the Groq voice');
+    else showToast('مفيش صوت عربي على الجهاز: ضيف مفتاح Groq أو ثبّت صوت عربي');
+  }
+  speakReply(state.lang === 'ar' ? 'أهلاً، أنا جولو. صوتي شغّال.' : 'Hello, I am Golo. My voice works.');
 }
 
 // يوقف الكلام فوراً ويرجّع المايك
 function stopSpeaking() {
   state.speakId++;
   if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   state.speaking = false;
   stopMouthWaveform();
   resumeListening();
