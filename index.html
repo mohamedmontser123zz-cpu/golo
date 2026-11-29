@@ -96,7 +96,7 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
     </div>
   </div>
   <div class="subtitle-box w-full max-w-md px-5 mt-6 text-center min-h-[56px] flex flex-col items-center justify-center">
-    <p id="subtitleText" class="text-sm sm:text-base text-cyan-200/90 font-medium leading-relaxed"></p>
+    <p id="subtitleText" onclick="repeatAnswer()" class="text-sm sm:text-base text-cyan-200/90 font-medium leading-relaxed cursor-pointer"></p>
     <span id="lastCmdBadge" class="hidden mt-1.5 px-2.5 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-700/50 text-[11px] font-mono text-cyan-300"></span>
   </div>
 </main>
@@ -193,6 +193,7 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';   // الكلام والأسئلة
 const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';    // الكاميرا (بيفهم الصور)
 const MAX_CHAT_HISTORY = 6;
+const AFTER_SPEAK_MS = 1500;  // بعد ما جولو يخلص كلام، يستنى قد إيه قبل ما يسمع تاني
 const MAX_LOG_LINES = 40;
 const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
 
@@ -202,6 +203,9 @@ const state = {
   wantListening: false,   // هل المستخدم شغّل الاستماع
   isListening: false,
   speaking: false,
+  speakId: 0,           // رقم كل رد، عشان رد قديم ما يقطعش رد جديد
+  keepSubtitle: false,  // الرد الأخير يفضل ظاهر على الشاشة
+  lastAnswer: '',
   requireWakeWord: true,
   awakeUntil: 0,
   apiKey: localStorage.getItem('golo_groq_key') || '',
@@ -443,6 +447,7 @@ async function processUserInput(rawText, fromVoice) {
   // تجاهل أي كلام بدون نداء (بصمت حتى لا يزعجك)
   if (fromVoice && state.requireWakeWord && !calledNow && !awake) return;
 
+  state.keepSubtitle = false;   // سؤال جديد: الرد القديم يتشال
   $('subtitleText').textContent = `"${rawText}"`;
   const commandText = stripWakeWord(normText);
 
@@ -538,37 +543,71 @@ function pickArabicVoice() {
 }
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => pickArabicVoice();
 
+// بنقسم الرد لجمل قصيرة: Chrome على الموبايل ساعات بيقطع الكلام الطويل
+function splitSentences(text) {
+  return text.split(/(?<=[.!?؟،,؛:\n])\s+/).map(s => s.trim()).filter(Boolean);
+}
+
 function speakReply(text) {
   $('subtitleText').textContent = text;
+  state.lastAnswer = text;
+  state.keepSubtitle = true;   // الرد يفضل ظاهر لحد ما تقول حاجة جديدة
   state.speaking = true;
+  const myTurn = ++state.speakId;
   if (recognition && state.isListening) { try { recognition.abort(); } catch (e) {} } // لا يسمع نفسه
   setExpression('speaking');
   startMouthWaveform();
 
   let finished = false;
+  let safety = null;
   const done = () => {
-    if (finished) return;
+    if (finished || myTurn !== state.speakId) return;
     finished = true;
-    state.speaking = false;
+    clearTimeout(safety);
     setExpression('idle');
-    resumeListening();
+    // نستنى شوية قبل ما المايك يرجع، عشان ما يلقطش آخر كلام جولو
+    setTimeout(() => {
+      if (myTurn !== state.speakId) return;
+      state.speaking = false;
+      resumeListening();
+    }, AFTER_SPEAK_MS);
   };
+  safety = setTimeout(done, text.length * 150 + 8000); // احتياطي لو النطق علّق
 
-  if ('speechSynthesis' in window) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
+  if (!('speechSynthesis' in window)) { setTimeout(done, 2500); return; }
+
+  speechSynthesis.cancel();
+  const parts = splitSentences(text);
+  let i = 0;
+  const speakNext = () => {
+    if (finished || myTurn !== state.speakId) return;
+    if (i >= parts.length) { done(); return; }
+    const u = new SpeechSynthesisUtterance(parts[i++]);
     if (state.lang === 'ar') {
       const v = pickArabicVoice();
       if (v) u.voice = v;
       u.lang = v ? v.lang : 'ar-EG';
     } else u.lang = 'en-US';
-    u.rate = 1.05;
-    u.onend = done; u.onerror = done;
+    u.rate = 1;
+    u.onend = speakNext;
+    u.onerror = speakNext;   // لو جملة فشلت نكمل اللي بعدها
     speechSynthesis.speak(u);
-    setTimeout(done, text.length * 120 + 3000); // احتياطي لو لم ينتهِ النطق
-  } else {
-    setTimeout(done, 2200);
-  }
+  };
+  setTimeout(speakNext, 150);   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+}
+
+// يوقف الكلام فوراً ويرجّع المايك
+function stopSpeaking() {
+  state.speakId++;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  state.speaking = false;
+  stopMouthWaveform();
+  resumeListening();
+}
+
+// الضغط على الرد المكتوب = جولو يقراه تاني
+function repeatAnswer() {
+  if (state.lastAnswer && !state.speaking) speakReply(state.lastAnswer);
 }
 
 // ================= التعرف على الصوت (استماع مستمر) =================
@@ -587,7 +626,7 @@ function initSpeechRecognition() {
     state.isListening = true;
     $('micBtn').classList.add('mic-on');
     if (!state.speaking && (state.expression === 'idle')) setExpression('listening');
-    if (state.expression === 'listening') $('subtitleText').textContent = i18n[state.lang].listening;
+    if (state.expression === 'listening' && !state.keepSubtitle) $('subtitleText').textContent = i18n[state.lang].listening;
   };
 
   recognition.onresult = (event) => {
@@ -639,7 +678,7 @@ function toggleListening() {
   } else {
     try { recognition.stop(); } catch (e) {}
     $('micBtn').classList.remove('mic-on');
-    $('subtitleText').textContent = i18n[state.lang].idle;
+    if (!state.keepSubtitle) $('subtitleText').textContent = i18n[state.lang].idle;
   }
 }
 
@@ -789,7 +828,7 @@ function sendRobotCommand(cmd) {
 }
 
 function emergencyStop() {
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeaking();
   sendRobotCommand('CMD:STOP');
   goIdle();
   showToast('تم إيقاف الروبوت');
