@@ -139,6 +139,12 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
       </section>
 
       <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">🔊 اختبار صوت جولو</label>
+        <p class="text-xs text-zinc-400">مش سامع جولو؟ علّي صوت الميديا واضغط هنا. النتيجة بتظهر في سجل الأوامر تحت.</p>
+        <button onclick="testVoice()" class="w-full py-2.5 rounded-xl bg-cyan-700 text-white font-semibold text-sm">🔊 اختبر الصوت</button>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
         <label class="block font-semibold text-cyan-400">3. اختبار الحركة</label>
         <div class="grid grid-cols-2 gap-4 items-center bg-zinc-900/60 p-3 rounded-2xl border border-zinc-800">
           <div class="grid grid-cols-3 gap-1.5 max-w-[150px] mx-auto" dir="ltr">
@@ -590,10 +596,50 @@ function speakReply(text) {
     } else u.lang = 'en-US';
     u.rate = 1;
     u.onend = speakNext;
-    u.onerror = speakNext;   // لو جملة فشلت نكمل اللي بعدها
+    u.onerror = e => { appendLog('VOICE ERROR: ' + (e.error || 'unknown')); speakNext(); };  // نكمل اللي بعدها
     speechSynthesis.speak(u);
   };
-  setTimeout(speakNext, 150);   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+
+  // نستنى المايك يقفل خالص الأول: على أندرويد المايك وهو شغال بيكتم صوت السماعة
+  const startWhenMicOff = (tries = 0) => {
+    if (finished || myTurn !== state.speakId) return;
+    if (state.isListening && tries < 30) { setTimeout(() => startWhenMicOff(tries + 1), 50); return; }
+    setTimeout(speakNext, 300);   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+  };
+  startWhenMicOff();
+}
+
+// Chrome على الموبايل بيمنع الكلام لحد ما المستخدم يضغط على حاجة، فأول ضغطة بتفتح الصوت
+function unlockSpeech() {
+  if (state.speechUnlocked || !('speechSynthesis' in window)) return;
+  state.speechUnlocked = true;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}
+
+// زرار "اختبر الصوت" في الإعدادات: بيقول جملة ويكتب في السجل إيه اللي حصل
+function testVoice() {
+  if (!('speechSynthesis' in window)) {
+    appendLog('VOICE: not supported in this browser');
+    showToast('المتصفح ده مفيهوش صوت، استخدم Chrome');
+    return;
+  }
+  if (recognition && state.isListening) { try { recognition.abort(); } catch (e) {} }  // المايك بيكتم السماعة
+  const voices = speechSynthesis.getVoices();
+  const ar = pickArabicVoice();
+  appendLog(`VOICE: ${voices.length} voices, Arabic: ${ar ? ar.name + ' (' + ar.lang + ')' : 'NONE'}`);
+  if (!ar && state.lang === 'ar') showToast('مفيش صوت عربي على الموبايل، ثبّته من إعدادات تحويل النص إلى كلام');
+
+  if (speechSynthesis.speaking) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(state.lang === 'ar' ? 'أهلاً، أنا جولو. صوتي شغّال.' : 'Hello, I am Golo. My voice works.');
+  if (state.lang === 'ar') { if (ar) u.voice = ar; u.lang = ar ? ar.lang : 'ar-EG'; }
+  else u.lang = 'en-US';
+  u.onstart = () => appendLog('VOICE: started speaking');
+  u.onend = () => appendLog('VOICE: finished');
+  u.onerror = e => appendLog('VOICE ERROR: ' + (e.error || 'unknown'));
+  speechSynthesis.speak(u);
+  state.speechUnlocked = true;
 }
 
 // يوقف الكلام فوراً ويرجّع المايك
@@ -671,6 +717,7 @@ function toggleListening() {
     showToast('المتصفح لا يدعم الصوت، استخدم Chrome أو اكتب هنا');
     return;
   }
+  unlockSpeech();
   state.wantListening = !state.wantListening;
   if (state.wantListening) {
     try { recognition.start(); } catch (e) {}
@@ -690,6 +737,7 @@ function toggleQuickText() {
 
 function handleTextSubmit(e) {
   e.preventDefault();
+  unlockSpeech();
   const input = $('quickTextInput');
   const text = input.value.trim();
   if (!text) return;
