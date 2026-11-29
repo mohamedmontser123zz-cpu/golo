@@ -130,10 +130,10 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
       </section>
 
       <section class="space-y-2 border-t border-zinc-800 pt-4">
-        <label class="block font-semibold text-cyan-400">2. مفتاح Gemini (للإجابة عن الأسئلة)</label>
+        <label class="block font-semibold text-cyan-400">2. مفتاح Grok (للإجابة عن الأسئلة)</label>
         <p class="text-xs text-zinc-400">يُحفظ على هاتفك فقط. لا تشارك الملف مع أحد وهو فيه مفتاحك.</p>
         <div class="flex gap-2">
-          <input id="geminiKeyInput" type="password" placeholder="AIzaSy..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
+          <input id="aiKeyInput" type="password" placeholder="xai-..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
           <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-cyan-600 text-white font-semibold text-xs">حفظ</button>
         </div>
       </section>
@@ -188,8 +188,9 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
 
 <script>
 // ================= الحالة العامة =================
-// موديل Gemini: لو جوجل وقفته، غيّر الاسم هنا بس
-const GEMINI_MODEL = 'gemini-3.8-flash';
+// الذكاء الاصطناعي: Grok من xAI. لو xAI وقفت الموديل، غيّر الاسم هنا بس
+const GROK_MODEL = 'grok-4.3';
+const GROK_URL = 'https://api.x.ai/v1/responses';
 const MAX_CHAT_HISTORY = 6;
 const MAX_LOG_LINES = 40;
 const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
@@ -202,7 +203,7 @@ const state = {
   speaking: false,
   requireWakeWord: true,
   awakeUntil: 0,
-  apiKey: localStorage.getItem('golo_gemini_key') || '',
+  apiKey: localStorage.getItem('golo_grok_key') || '',
   bleDevice: null,   // الروبوت اللي اخترناه من قائمة البلوتوث
   bleRx: null,       // الخانة اللي بنكتب فيها الأوامر
   isConnected: false,
@@ -218,7 +219,7 @@ const i18n = {
     listening: 'أستمع... نادِ "جولو" أو "غولو"',
     thinking: 'جولو يفكر...',
     yes: 'نعم؟ أنا أسمعك',
-    noKey: 'أضف مفتاح Gemini من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
+    noKey: 'أضف مفتاح Grok من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
     notConnected: 'الروبوت غير متصل، اضغط على "غير متصل" فوق واختار Golo'
   },
   en: {
@@ -227,7 +228,7 @@ const i18n = {
     listening: 'Listening... say "Golo"',
     thinking: 'Golo is thinking...',
     yes: 'Yes? I am listening',
-    noKey: 'Add a Gemini key in Settings so I can answer questions. Commands work without it.',
+    noKey: 'Add a Grok key in Settings so I can answer questions. Commands work without it.',
     notConnected: 'Robot not connected. Tap "not connected" at the top and pick Golo'
   }
 };
@@ -239,7 +240,7 @@ const leftEye = $('leftEye');
 const rightEye = $('rightEye');
 
 window.addEventListener('DOMContentLoaded', () => {
-  $('geminiKeyInput').value = state.apiKey;
+  $('aiKeyInput').value = state.apiKey;
   $('subtitleText').textContent = i18n[state.lang].idle;
   startBlinkingLoop();
   setupEyeTracking();
@@ -291,8 +292,8 @@ function toggleDrawer(open) {
 }
 
 function saveApiKey() {
-  state.apiKey = $('geminiKeyInput').value.trim();
-  localStorage.setItem('golo_gemini_key', state.apiKey);
+  state.apiKey = $('aiKeyInput').value.trim();
+  localStorage.setItem('golo_grok_key', state.apiKey);
   showToast('تم حفظ المفتاح');
 }
 
@@ -472,18 +473,40 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
-  // سؤال عادي -> Gemini
+  // سؤال عادي -> Grok
   if (!state.apiKey) { speakReply(i18n[state.lang].noKey); return; }
-  await askGemini(rawText);
+  await askAI(rawText);
 }
 
-// ================= الذكاء الاصطناعي (Gemini) =================
+// ================= الذكاء الاصطناعي (Grok من xAI) =================
 function trimHistory(max) {
   state.chatHistory = state.chatHistory.slice(-max);
   while (state.chatHistory.length && state.chatHistory[0].role !== 'user') state.chatHistory.shift();
 }
 
-async function askGemini(userText) {
+// يبعت الكلام لـ Grok ويرجع الرد كنص
+async function callGrok(input) {
+  const res = await fetch(GROK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+    body: JSON.stringify({ model: GROK_MODEL, input, reasoning: { effort: 'none' } })  // من غير تفكير طويل = رد أسرع
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) {
+    const err = data.error?.message || data.error || data.message || ('HTTP ' + res.status);
+    throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
+  }
+  // الرد جوه output: رسالة (message) فيها نصوص (output_text)
+  return (data.output || [])
+    .filter(o => o.type === 'message')
+    .flatMap(o => o.content || [])
+    .filter(c => c.type === 'output_text')
+    .map(c => c.text)
+    .join('')
+    .trim();
+}
+
+async function askAI(userText) {
   setExpression('thinking');
   $('subtitleText').textContent = i18n[state.lang].thinking;
 
@@ -492,23 +515,15 @@ Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, in 1-2 short sentences,
 Do not use emojis or markdown.
 If the user asks you to move or act, append exactly one tag at the end: [CMD:FORWARD], [CMD:BACKWARD], [CMD:LEFT], [CMD:RIGHT], [CMD:STOP], [SERVO:WAVE], [SERVO:NOD], [SERVO:CENTER].`;
 
-  state.chatHistory.push({ role: 'user', parts: [{ text: userText }] });
+  state.chatHistory.push({ role: 'user', content: userText });
   trimHistory(MAX_CHAT_HISTORY);
 
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(state.apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents: state.chatHistory })
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error.message);
-
-    const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const rawReply = await callGrok([{ role: 'system', content: systemPrompt }, ...state.chatHistory]);
     const tag = rawReply.match(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/);
     const clean = rawReply.replace(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/g, '').trim();
 
-    state.chatHistory.push({ role: 'model', parts: [{ text: rawReply }] });
+    state.chatHistory.push({ role: 'assistant', content: rawReply });
     trimHistory(MAX_CHAT_HISTORY);
 
     if (tag) sendRobotCommand(tag[1]);
@@ -665,7 +680,7 @@ async function ensureCamera() {
 }
 
 async function captureAndAnalyzeVision() {
-  if (!state.apiKey) { showToast('أضف مفتاح Gemini أولاً'); return; }
+  if (!state.apiKey) { showToast('أضف مفتاح Grok أولاً'); return; }
   const video = await ensureCamera();
   if (!video) return;
   await new Promise(r => setTimeout(r, 500));
@@ -673,22 +688,16 @@ async function captureAndAnalyzeVision() {
   const canvas = $('cameraCanvas');
   canvas.width = 480; canvas.height = 360;
   canvas.getContext('2d').drawImage(video, 0, 0, 480, 360);
-  const base64 = canvas.toDataURL('image/jpeg', 0.65).split(',')[1];
+  const imageUrl = canvas.toDataURL('image/jpeg', 0.65);
 
   setExpression('thinking');
   $('subtitleText').textContent = 'جولو يفحص الصورة...';
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(state.apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [
-        { text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
-        { inlineData: { mimeType: 'image/jpeg', data: base64 } }
-      ] }] })
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error.message);
-    speakReply((data?.candidates?.[0]?.content?.parts?.[0]?.text || 'لم أستطع تمييز المشهد.').trim());
+    const reply = await callGrok([{ role: 'user', content: [
+      { type: 'input_text', text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
+      { type: 'input_image', image_url: imageUrl }
+    ] }]);
+    speakReply(reply || 'لم أستطع تمييز المشهد.');
   } catch (e) {
     setExpression('confused');
     $('subtitleText').textContent = 'خطأ: ' + e.message;
