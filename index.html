@@ -130,10 +130,10 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
       </section>
 
       <section class="space-y-2 border-t border-zinc-800 pt-4">
-        <label class="block font-semibold text-cyan-400">2. مفتاح Grok (للإجابة عن الأسئلة)</label>
+        <label class="block font-semibold text-cyan-400">2. مفتاح Groq (للإجابة عن الأسئلة)</label>
         <p class="text-xs text-zinc-400">يُحفظ على هاتفك فقط. لا تشارك الملف مع أحد وهو فيه مفتاحك.</p>
         <div class="flex gap-2">
-          <input id="aiKeyInput" type="password" placeholder="xai-..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
+          <input id="aiKeyInput" type="password" placeholder="gsk_..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
           <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-cyan-600 text-white font-semibold text-xs">حفظ</button>
         </div>
       </section>
@@ -188,9 +188,10 @@ body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;m
 
 <script>
 // ================= الحالة العامة =================
-// الذكاء الاصطناعي: Grok من xAI. لو xAI وقفت الموديل، غيّر الاسم هنا بس
-const GROK_MODEL = 'grok-4.3';
-const GROK_URL = 'https://api.x.ai/v1/responses';
+// الذكاء الاصطناعي: Groq (console.groq.com). لو Groq وقفت موديل، غيّر الاسم هنا بس
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';   // الكلام والأسئلة
+const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';    // الكاميرا (بيفهم الصور)
 const MAX_CHAT_HISTORY = 6;
 const MAX_LOG_LINES = 40;
 const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
@@ -203,7 +204,7 @@ const state = {
   speaking: false,
   requireWakeWord: true,
   awakeUntil: 0,
-  apiKey: localStorage.getItem('golo_grok_key') || '',
+  apiKey: localStorage.getItem('golo_groq_key') || '',
   bleDevice: null,   // الروبوت اللي اخترناه من قائمة البلوتوث
   bleRx: null,       // الخانة اللي بنكتب فيها الأوامر
   isConnected: false,
@@ -219,7 +220,7 @@ const i18n = {
     listening: 'أستمع... نادِ "جولو" أو "غولو"',
     thinking: 'جولو يفكر...',
     yes: 'نعم؟ أنا أسمعك',
-    noKey: 'أضف مفتاح Grok من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
+    noKey: 'أضف مفتاح Groq من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
     notConnected: 'الروبوت غير متصل، اضغط على "غير متصل" فوق واختار Golo'
   },
   en: {
@@ -228,7 +229,7 @@ const i18n = {
     listening: 'Listening... say "Golo"',
     thinking: 'Golo is thinking...',
     yes: 'Yes? I am listening',
-    noKey: 'Add a Grok key in Settings so I can answer questions. Commands work without it.',
+    noKey: 'Add a Groq key in Settings so I can answer questions. Commands work without it.',
     notConnected: 'Robot not connected. Tap "not connected" at the top and pick Golo'
   }
 };
@@ -293,7 +294,7 @@ function toggleDrawer(open) {
 
 function saveApiKey() {
   state.apiKey = $('aiKeyInput').value.trim();
-  localStorage.setItem('golo_grok_key', state.apiKey);
+  localStorage.setItem('golo_groq_key', state.apiKey);
   showToast('تم حفظ المفتاح');
 }
 
@@ -473,37 +474,30 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
-  // سؤال عادي -> Grok
+  // سؤال عادي -> Groq
   if (!state.apiKey) { speakReply(i18n[state.lang].noKey); return; }
   await askAI(rawText);
 }
 
-// ================= الذكاء الاصطناعي (Grok من xAI) =================
+// ================= الذكاء الاصطناعي (Groq) =================
 function trimHistory(max) {
   state.chatHistory = state.chatHistory.slice(-max);
   while (state.chatHistory.length && state.chatHistory[0].role !== 'user') state.chatHistory.shift();
 }
 
-// يبعت الكلام لـ Grok ويرجع الرد كنص
-async function callGrok(input) {
-  const res = await fetch(GROK_URL, {
+// يبعت الكلام لـ Groq ويرجع الرد كنص
+async function callGroq(messages, model = GROQ_CHAT_MODEL) {
+  const res = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
-    body: JSON.stringify({ model: GROK_MODEL, input, reasoning: { effort: 'none' } })  // من غير تفكير طويل = رد أسرع
+    body: JSON.stringify({ model, messages })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
     const err = data.error?.message || data.error || data.message || ('HTTP ' + res.status);
     throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
   }
-  // الرد جوه output: رسالة (message) فيها نصوص (output_text)
-  return (data.output || [])
-    .filter(o => o.type === 'message')
-    .flatMap(o => o.content || [])
-    .filter(c => c.type === 'output_text')
-    .map(c => c.text)
-    .join('')
-    .trim();
+  return (data.choices?.[0]?.message?.content || '').trim();
 }
 
 async function askAI(userText) {
@@ -519,7 +513,7 @@ If the user asks you to move or act, append exactly one tag at the end: [CMD:FOR
   trimHistory(MAX_CHAT_HISTORY);
 
   try {
-    const rawReply = await callGrok([{ role: 'system', content: systemPrompt }, ...state.chatHistory]);
+    const rawReply = await callGroq([{ role: 'system', content: systemPrompt }, ...state.chatHistory]);
     const tag = rawReply.match(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/);
     const clean = rawReply.replace(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/g, '').trim();
 
@@ -680,7 +674,7 @@ async function ensureCamera() {
 }
 
 async function captureAndAnalyzeVision() {
-  if (!state.apiKey) { showToast('أضف مفتاح Grok أولاً'); return; }
+  if (!state.apiKey) { showToast('أضف مفتاح Groq أولاً'); return; }
   const video = await ensureCamera();
   if (!video) return;
   await new Promise(r => setTimeout(r, 500));
@@ -693,10 +687,10 @@ async function captureAndAnalyzeVision() {
   setExpression('thinking');
   $('subtitleText').textContent = 'جولو يفحص الصورة...';
   try {
-    const reply = await callGrok([{ role: 'user', content: [
-      { type: 'input_text', text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
-      { type: 'input_image', image_url: imageUrl }
-    ] }]);
+    const reply = await callGroq([{ role: 'user', content: [
+      { type: 'text', text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
+      { type: 'image_url', image_url: { url: imageUrl } }
+    ] }], GROQ_VISION_MODEL);
     speakReply(reply || 'لم أستطع تمييز المشهد.');
   } catch (e) {
     setExpression('confused');
