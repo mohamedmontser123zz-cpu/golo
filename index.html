@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Golo - الروبوت الذكي جولو</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cyan:#00f0ff;--cyan-core:#b8fbff;--blue:#0066ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+input{user-select:text;-webkit-user-select:text}
+body{background:#000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;margin:0;width:100vw;height:100dvh;display:flex;flex-direction:column;justify-content:space-between}
+.face-stage{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%}
+.face-container{display:flex;flex-direction:column;align-items:center;gap:clamp(22px,6vh,48px);animation:floatIdle 4s ease-in-out infinite;transition:transform .2s ease-out}
+@keyframes floatIdle{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.eyes-row{display:flex;align-items:center;justify-content:center;gap:clamp(44px,14vw,130px);direction:ltr}
+.robot-eye{position:relative;width:clamp(76px,21vw,135px);height:clamp(92px,25vw,160px);background:radial-gradient(circle at 35% 35%,var(--cyan-core) 0%,var(--cyan) 55%,var(--blue) 100%);border-radius:50%;box-shadow:0 0 25px rgba(0,240,255,.75),0 0 60px rgba(0,240,255,.4),inset 0 0 18px rgba(255,255,255,.85);transition:all .22s cubic-bezier(.34,1.56,.64,1);cursor:pointer;overflow:hidden}
+.eye-glint{position:absolute;top:18%;right:22%;width:24%;height:24%;background:rgba(255,255,255,.92);border-radius:50%}
+.eye-glint-small{position:absolute;bottom:24%;left:24%;width:11%;height:11%;background:rgba(255,255,255,.7);border-radius:50%}
+.robot-eye.blinking{transform:scaleY(.06) scaleX(1.12)}
+.state-listening .robot-eye{transform:scale(1.1);background:radial-gradient(circle at 35% 35%,#d1fae5 0%,#34d399 55%,#059669 100%);box-shadow:0 0 35px rgba(16,185,129,.85)}
+.state-thinking .robot-eye{background:radial-gradient(circle at 35% 35%,#f3e8ff 0%,#c084fc 55%,#7e22ce 100%);box-shadow:0 0 35px rgba(168,85,247,.85);animation:thinkPulse 1s ease-in-out infinite alternate}
+@keyframes thinkPulse{0%{transform:translateY(-6px) scale(.95)}100%{transform:translateY(-14px) scale(1.04)}}
+.state-happy .robot-eye{height:clamp(55px,14vw,85px);border-radius:50% 50% 18% 18%/85% 85% 15% 15%;background:radial-gradient(circle at 50% 30%,#fef3c7 0%,#38bdf8 60%,#0284c7 100%);transform:scale(1.08)}
+.state-surprised .robot-eye{transform:scale(1.22);box-shadow:0 0 45px #fff,0 0 85px var(--cyan)}
+.state-angry .robot-eye{height:clamp(58px,15vw,90px);border-radius:16% 16% 50% 50%;background:radial-gradient(circle at 40% 40%,#fecaca 0%,#ef4444 60%,#991b1b 100%);box-shadow:0 0 38px rgba(239,68,68,.9)}
+.state-angry #leftEye{transform:rotate(18deg)}
+.state-angry #rightEye{transform:rotate(-18deg)}
+.state-confused #leftEye{transform:scale(.88) translateY(-4px);background:radial-gradient(circle at 35% 35%,#fef3c7 0%,#fbbf24 55%,#d97706 100%)}
+.state-confused #rightEye{transform:scale(1.16) translateY(5px);background:radial-gradient(circle at 35% 35%,#fef3c7 0%,#fbbf24 55%,#d97706 100%)}
+.state-sleepy .robot-eye{height:16px;border-radius:999px;background:linear-gradient(90deg,#4338ca,#818cf8);opacity:.75}
+.state-sleepy .eye-glint,.state-sleepy .eye-glint-small{display:none}
+.mouth-wrapper{height:clamp(50px,12vh,80px);display:flex;align-items:center;justify-content:center}
+.robot-mouth{width:clamp(70px,20vw,120px);height:clamp(22px,5vw,34px);border:4px solid var(--cyan);border-top:none;border-radius:0 0 60px 60px;box-shadow:0 8px 22px rgba(0,240,255,.55);transition:all .2s}
+.state-listening .robot-mouth{width:34px;height:34px;border:4px solid #34d399;border-radius:50%;animation:listenRing 1.2s ease-in-out infinite}
+@keyframes listenRing{0%,100%{transform:scale(.9)}50%{transform:scale(1.25)}}
+.state-thinking .robot-mouth{width:55px;height:8px;border:none;background:#c084fc;border-radius:99px;animation:thinkWave .9s ease-in-out infinite alternate}
+@keyframes thinkWave{0%{transform:translateX(-12px)}100%{transform:translateX(12px)}}
+.state-happy .robot-mouth{width:clamp(85px,24vw,145px);height:clamp(38px,9vw,56px);background:rgba(0,240,255,.22);border-radius:12px 12px 70px 70px}
+.state-angry .robot-mouth{width:82px;height:22px;border:4px solid #ef4444;border-bottom:none;border-radius:60px 60px 0 0}
+.state-confused .robot-mouth{width:68px;height:12px;border:none;border-bottom:4px dashed #fbbf24;border-radius:0;transform:rotate(-8deg)}
+.state-sleepy .robot-mouth{width:24px;height:24px;border:3px solid #818cf8;border-radius:50%;opacity:.7}
+.speaking-bars{display:none;align-items:center;justify-content:center;gap:6px;height:54px}
+.state-speaking .robot-mouth{display:none}
+.state-speaking .speaking-bars{display:flex}
+.voice-bar{width:7px;height:14px;background:var(--cyan);border-radius:99px;box-shadow:0 0 14px var(--cyan);transition:height .08s}
+.mic-on{animation:micHalo 1.5s infinite;background:linear-gradient(to top right,#059669,#14b8a6)!important}
+@keyframes micHalo{0%{box-shadow:0 0 0 0 rgba(16,185,129,.7)}70%{box-shadow:0 0 0 22px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+</style>
+</head>
+<body>
+
+<header class="w-full px-4 pt-3 pb-1 flex items-center justify-between z-20">
+  <button onclick="onStatusTap()" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-300">
+    <span id="hwDot" class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+    <span id="hwStatusText">غير متصل بالمتحكم</span>
+  </button>
+  <div class="flex items-center gap-2">
+    <button id="wakeModeBtn" onclick="toggleWakeWordOnly()" class="px-2.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-700/60 text-[11px] font-bold text-cyan-300">نداء: جولو</button>
+    <button id="langBtn" onclick="toggleLanguage()" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-semibold text-cyan-400">EN / عربي</button>
+    <button onclick="toggleDrawer(true)" aria-label="الإعدادات" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-zinc-300">⚙</button>
+  </div>
+</header>
+
+<main id="faceStage" class="face-stage state-idle">
+  <div id="faceContainer" class="face-container">
+    <div class="eyes-row">
+      <div id="leftEye" class="robot-eye" onclick="handleEyeTap(event)"><div class="eye-glint"></div><div class="eye-glint-small"></div></div>
+      <div id="rightEye" class="robot-eye" onclick="handleEyeTap(event)"><div class="eye-glint"></div><div class="eye-glint-small"></div></div>
+    </div>
+    <div class="mouth-wrapper" onclick="handleFaceTouch()">
+      <div class="robot-mouth"></div>
+      <div id="speakingBars" class="speaking-bars">
+        <div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div>
+      </div>
+    </div>
+  </div>
+  <div class="w-full max-w-md px-5 mt-6 text-center min-h-[56px] flex flex-col items-center justify-center">
+    <p id="subtitleText" class="text-sm sm:text-base text-cyan-200/90 font-medium leading-relaxed"></p>
+    <span id="lastCmdBadge" class="hidden mt-1.5 px-2.5 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-700/50 text-[11px] font-mono text-cyan-300"></span>
+  </div>
+</main>
+
+<footer class="w-full px-4 pb-5 pt-2 flex flex-col items-center gap-3 z-20">
+  <div class="flex items-center justify-center gap-3 w-full max-w-md">
+    <button onclick="emergencyStop()" class="w-12 h-12 rounded-full bg-rose-950/70 border border-rose-700/60 text-rose-400 text-xl">■</button>
+    <button onclick="captureAndAnalyzeVision()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-amber-400 text-xl">📷</button>
+    <button id="micBtn" onclick="toggleListening()" class="w-16 h-16 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center text-3xl shadow-[0_0_25px_rgba(0,240,255,0.45)]">🎤</button>
+    <button onclick="toggleQuickText()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-cyan-400 text-xl">💬</button>
+  </div>
+  <form id="quickTextForm" onsubmit="handleTextSubmit(event)" class="hidden w-full max-w-md flex items-center gap-2">
+    <input id="quickTextInput" type="text" placeholder="مثال: يا جولو تقدم..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-full px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500">
+    <button type="submit" class="px-4 py-2.5 rounded-full bg-cyan-600 text-white text-sm font-bold">إرسال</button>
+  </form>
+</footer>
+
+<!-- الإعدادات -->
+<div id="settingsModal" class="fixed inset-0 bg-black/85 z-50 hidden flex-col justify-end items-center">
+  <div class="bg-zinc-950 border border-zinc-800 w-full max-w-lg rounded-t-3xl max-h-[90dvh] flex flex-col overflow-hidden">
+    <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
+      <h2 class="font-bold text-base">إعدادات جولو</h2>
+      <button onclick="toggleDrawer(false)" class="px-3 py-1 rounded-full bg-zinc-800 text-zinc-300">✕</button>
+    </div>
+    <div class="p-5 overflow-y-auto space-y-6 text-sm">
+
+      <section class="space-y-2">
+        <label class="block font-semibold text-cyan-400">1. الاتصال بالروبوت (بلوتوث)</label>
+        <p class="text-xs text-zinc-400">شغّل البلوتوث في الموبايل، اضغط اتصال، واختار Golo من القائمة.</p>
+        <button onclick="connectBluetooth()" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-sm">اتصال بالبلوتوث</button>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">2. مفتاح Gemini (للإجابة عن الأسئلة)</label>
+        <p class="text-xs text-zinc-400">يُحفظ على هاتفك فقط. لا تشارك الملف مع أحد وهو فيه مفتاحك.</p>
+        <div class="flex gap-2">
+          <input id="geminiKeyInput" type="password" placeholder="AIzaSy..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
+          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-cyan-600 text-white font-semibold text-xs">حفظ</button>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">3. اختبار الحركة</label>
+        <div class="grid grid-cols-2 gap-4 items-center bg-zinc-900/60 p-3 rounded-2xl border border-zinc-800">
+          <div class="grid grid-cols-3 gap-1.5 max-w-[150px] mx-auto" dir="ltr">
+            <div></div><button onclick="sendRobotCommand('CMD:FORWARD')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▲</button><div></div>
+            <button onclick="sendRobotCommand('CMD:LEFT')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">◀</button>
+            <button onclick="sendRobotCommand('CMD:STOP')" class="p-3 rounded-xl bg-rose-900/70 text-rose-200 font-bold text-xs">STOP</button>
+            <button onclick="sendRobotCommand('CMD:RIGHT')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▶</button>
+            <div></div><button onclick="sendRobotCommand('CMD:BACKWARD')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▼</button><div></div>
+          </div>
+          <div class="space-y-2">
+            <button onclick="sendRobotCommand('SERVO:WAVE')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-cyan-300 font-semibold">تحية باليد</button>
+            <button onclick="sendRobotCommand('SERVO:NOD')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-cyan-300 font-semibold">إيماءة الرأس</button>
+            <button onclick="sendRobotCommand('SERVO:CENTER')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-zinc-300 font-semibold">توسيط السيرفو</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">4. تعابير الوجه</label>
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <button onclick="demoExpression('idle')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">عادي</button>
+          <button onclick="demoExpression('happy')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">سعيد</button>
+          <button onclick="demoExpression('angry')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-rose-300">غاضب</button>
+          <button onclick="demoExpression('confused')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300">حائر</button>
+          <button onclick="demoExpression('surprised')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">مندهش</button>
+          <button onclick="demoExpression('sleepy')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-indigo-300">نعسان</button>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <div class="flex items-center justify-between">
+          <label class="font-semibold text-cyan-400">5. سجل الأوامر</label>
+          <button onclick="clearLog()" class="text-xs text-zinc-500">مسح</button>
+        </div>
+        <div id="commandLogBox" class="bg-black border border-zinc-800 rounded-xl p-3 h-28 overflow-y-auto font-mono text-[11px] text-emerald-400 space-y-1" dir="ltr"></div>
+      </section>
+
+      <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+      <canvas id="cameraCanvas" class="hidden"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="toastBox" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300">
+  <div id="toastContent" class="px-4 py-2 rounded-full bg-zinc-900/95 border border-cyan-500/50 text-cyan-200 text-xs font-semibold"></div>
+</div>
+
+<script>
+// ================= الحالة العامة =================
+const MAX_CHAT_HISTORY = 6;
+const MAX_LOG_LINES = 40;
+const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
+
+const state = {
+  lang: 'ar',
+  expression: 'idle',
+  wantListening: false,   // هل المستخدم شغّل الاستماع
+  isListening: false,
+  speaking: false,
+  requireWakeWord: true,
+  awakeUntil: 0,
+  apiKey: localStorage.getItem('golo_gemini_key') || '',
+  bleDevice: null,   // الروبوت اللي اخترناه من قائمة البلوتوث
+  bleRx: null,       // الخانة اللي بنكتب فيها الأوامر
+  isConnected: false,
+  chatHistory: [],
+  speakInterval: null,
+  cameraStream: null
+};
+
+const i18n = {
+  ar: {
+    disconnected: 'غير متصل بالمتحكم', connected: 'متصل بالروبوت',
+    idle: 'اضغط المايك ثم نادِ "جولو" وقل أمرك...',
+    listening: 'أستمع... نادِ "جولو" أو "غولو"',
+    thinking: 'جولو يفكر...',
+    yes: 'نعم؟ أنا أسمعك',
+    noKey: 'أضف مفتاح Gemini من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
+    notConnected: 'الروبوت غير متصل، اضغط على "غير متصل" فوق واختار Golo'
+  },
+  en: {
+    disconnected: 'Disconnected', connected: 'Robot connected',
+    idle: 'Press the mic, say "Golo" then your command...',
+    listening: 'Listening... say "Golo"',
+    thinking: 'Golo is thinking...',
+    yes: 'Yes? I am listening',
+    noKey: 'Add a Gemini key in Settings so I can answer questions. Commands work without it.',
+    notConnected: 'Robot not connected. Tap "not connected" at the top and pick Golo'
+  }
+};
+
+const $ = id => document.getElementById(id);
+const faceStage = $('faceStage');
+const faceContainer = $('faceContainer');
+const leftEye = $('leftEye');
+const rightEye = $('rightEye');
+
+window.addEventListener('DOMContentLoaded', () => {
+  $('geminiKeyInput').value = state.apiKey;
+  $('subtitleText').textContent = i18n[state.lang].idle;
+  startBlinkingLoop();
+  setupEyeTracking();
+  initSpeechRecognition();
+});
+
+// ================= واجهة عامة =================
+function showToast(msg) {
+  $('toastContent').textContent = msg;
+  $('toastBox').classList.remove('opacity-0');
+  setTimeout(() => $('toastBox').classList.add('opacity-0'), 2700);
+}
+
+function toggleDrawer(open) {
+  const m = $('settingsModal');
+  m.classList.toggle('hidden', !open);
+  m.classList.toggle('flex', open);
+}
+
+function saveApiKey() {
+  state.apiKey = $('geminiKeyInput').value.trim();
+  localStorage.setItem('golo_gemini_key', state.apiKey);
+  showToast('تم حفظ المفتاح');
+}
+
+function toggleWakeWordOnly() {
+  state.requireWakeWord = !state.requireWakeWord;
+  $('wakeModeBtn').textContent = state.requireWakeWord ? 'نداء: جولو' : 'استماع حر';
+  showToast(state.requireWakeWord ? 'لن أستجيب إلا عند قول جولو' : 'سأستجيب لأي كلام');
+}
+
+function toggleLanguage() {
+  state.lang = state.lang === 'ar' ? 'en' : 'ar';
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+  if (state.expression === 'idle') $('subtitleText').textContent = i18n[state.lang].idle;
+  updateConnectionUI(state.isConnected);
+  if (recognition) {
+    recognition.lang = state.lang === 'ar' ? 'ar-EG' : 'en-US';
+    if (state.isListening) recognition.abort(); // يعيد التشغيل تلقائياً باللغة الجديدة
+  }
+}
+
+// ================= الوجه والتعابير =================
+function setExpression(e) {
+  state.expression = e;
+  faceStage.className = `face-stage state-${e}`;
+  if (e !== 'speaking') stopMouthWaveform();
+}
+
+function showExpr(e) {
+  setExpression(e);
+  if (e !== 'sleepy') setTimeout(() => { if (state.expression === e) goIdle(); }, 3000);
+}
+
+function goIdle() { setExpression(state.isListening ? 'listening' : 'idle'); }
+
+function demoExpression(e) { toggleDrawer(false); showExpr(e); }
+
+function startBlinkingLoop() {
+  const blink = () => {
+    if (state.expression === 'idle' || state.expression === 'listening') {
+      leftEye.classList.add('blinking'); rightEye.classList.add('blinking');
+      setTimeout(() => { leftEye.classList.remove('blinking'); rightEye.classList.remove('blinking'); }, 160);
+    }
+    setTimeout(blink, Math.random() * 3500 + 2200);
+  };
+  setTimeout(blink, 2000);
+}
+
+function setupEyeTracking() {
+  const move = (x, y) => {
+    if (state.expression === 'thinking' || state.expression === 'sleepy') return;
+    const dx = ((x - innerWidth / 2) / (innerWidth / 2)) * 14;
+    const dy = ((y - innerHeight / 2) / (innerHeight / 2)) * 14;
+    faceContainer.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  document.addEventListener('touchmove', e => { if (e.touches[0]) move(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  document.addEventListener('touchend', () => { faceContainer.style.transform = 'translate(0,0)'; });
+  document.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+}
+
+let tapCount = 0, tapTimer = null;
+function handleEyeTap(e) {
+  e.stopPropagation();
+  tapCount++;
+  clearTimeout(tapTimer);
+  if (tapCount >= 2) {
+    tapCount = 0;
+    showExpr('surprised');
+    sendRobotCommand('SERVO:NOD');
+  } else {
+    tapTimer = setTimeout(() => { tapCount = 0; }, 350);
+    showExpr('happy');
+    sendRobotCommand('SERVO:WAVE');
+  }
+}
+function handleFaceTouch() { showExpr('happy'); }
+
+function startMouthWaveform() {
+  stopMouthWaveform();
+  const bars = document.querySelectorAll('#speakingBars .voice-bar');
+  state.speakInterval = setInterval(() => {
+    bars.forEach(b => { b.style.height = `${Math.floor(Math.random() * 40) + 10}px`; });
+  }, 95);
+}
+function stopMouthWaveform() {
+  if (state.speakInterval) { clearInterval(state.speakInterval); state.speakInterval = null; }
+}
+
+// ================= تنظيف النص العربي =================
+function norm(t) {
+  return t.toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')   // التشكيل
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const WAKE_WORDS = 'جولو|غولو|جلو|قولو|جولوا|غولوا|golo|gholo|goulo|jolo';
+const wakeRe = new RegExp(`(${WAKE_WORDS})`, 'i');
+const stripRe = new RegExp(`(يا\\s*)?(${WAKE_WORDS})`, 'gi');
+const hasWakeWord = t => wakeRe.test(t);
+const stripWakeWord = t => t.replace(stripRe, ' ').replace(/\s+/g, ' ').trim();
+
+// ================= أوامر الحركة (بدون إنترنت) =================
+const CMDS = [
+  ['CMD:STOP',     ['قف', 'توقف', 'وقف', 'كفايه', 'stop', 'halt']],   // الإيقاف أولاً للأمان
+  ['CMD:RIGHT',    ['يمين', 'اليمين', 'لليمين', 'right']],
+  ['CMD:LEFT',     ['يسار', 'اليسار', 'لليسار', 'شمال', 'left']],
+  ['CMD:BACKWARD', ['ارجع', 'رجوع', 'خلف', 'للخلف', 'الخلف', 'ورا', 'وراء', 'back', 'backward', 'reverse']],
+  ['CMD:FORWARD',  ['تقدم', 'امام', 'للامام', 'الامام', 'قدام', 'امشي', 'تحرك', 'forward', 'go', 'move']],
+  ['SERVO:WAVE',   ['سلم', 'سلام', 'السلام', 'تحيه', 'لوح', 'wave', 'hello', 'hi']],
+  ['SERVO:NOD',    ['اومئ', 'وافق', 'هز', 'nod']],
+  ['SERVO:CENTER', ['وسط', 'center']]
+];
+const EXPRS = {
+  angry:     ['غاضب', 'اغضب', 'angry'],
+  confused:  ['حائر', 'محتار', 'confused'],
+  sleepy:    ['نام', 'نعسان', 'sleep'],
+  happy:     ['سعيد', 'افرح', 'happy'],
+  surprised: ['تفاجا', 'مندهش', 'surprised']
+};
+const VISION_WORDS = ['كاميرا', 'شوف', 'مسافه', 'camera', 'distance', 'see'];
+
+// الأمر المباشر لازم يكون جملة قصيرة، والأسئلة الطويلة تروح للذكاء الاصطناعي
+function parseDirectCommand(normText) {
+  const words = normText.split(' ').filter(Boolean);
+  if (words.length === 0 || words.length > 6) return null;
+  const has = list => list.some(w => words.includes(w));
+
+  for (const [cmd, list] of CMDS) if (has(list)) return cmd;
+  for (const [expr, list] of Object.entries(EXPRS)) if (has(list)) return 'EXPR:' + expr;
+  if (has(VISION_WORDS)) return 'VISION';
+  return null;
+}
+
+const isIdentityQuestion = t => /(من انت|مين انت|اسمك|من صنعك|مين صنعك|مين عملك|مين صممك|من صممك|who are you|who made you)/.test(t);
+
+// ================= معالجة ما يقوله المستخدم =================
+async function processUserInput(rawText, fromVoice) {
+  const normText = norm(rawText);
+  if (!normText) return;
+
+  const awake = Date.now() < state.awakeUntil;
+  const calledNow = hasWakeWord(normText);
+
+  // تجاهل أي كلام بدون نداء (بصمت حتى لا يزعجك)
+  if (fromVoice && state.requireWakeWord && !calledNow && !awake) return;
+
+  $('subtitleText').textContent = `"${rawText}"`;
+  const commandText = stripWakeWord(normText);
+
+  // قال "جولو" فقط
+  if (!commandText) {
+    state.awakeUntil = Date.now() + AWAKE_MS;
+    showExpr('happy');
+    speakReply(i18n[state.lang].yes);
+    return;
+  }
+  state.awakeUntil = Date.now() + AWAKE_MS;
+
+  if (isIdentityQuestion(commandText)) {
+    showExpr('happy');
+    speakReply(state.lang === 'ar'
+      ? 'أنا الروبوت الذكي جولو، وقد صنعني وبرمجني جوفان ماركو.'
+      : 'I am Golo, the smart robot, created and programmed by Jovan Marko.');
+    return;
+  }
+
+  const direct = parseDirectCommand(commandText);
+  if (direct) {
+    if (direct === 'VISION') { captureAndAnalyzeVision(); return; }
+    if (direct.startsWith('EXPR:')) { showExpr(direct.slice(5)); return; }
+    sendRobotCommand(direct);
+    const names = { 'CMD:FORWARD': 'أتقدم', 'CMD:BACKWARD': 'أرجع', 'CMD:LEFT': 'يسار', 'CMD:RIGHT': 'يمين', 'CMD:STOP': 'توقفت', 'SERVO:WAVE': 'مرحباً!', 'SERVO:NOD': 'حاضر', 'SERVO:CENTER': 'تم' };
+    if (state.lang === 'ar') speakReply(names[direct] || 'حاضر');
+    else { $('subtitleText').textContent = direct; setExpression('happy'); setTimeout(goIdle, 1200); }
+    return;
+  }
+
+  // سؤال عادي -> Gemini
+  if (!state.apiKey) { speakReply(i18n[state.lang].noKey); return; }
+  await askGemini(rawText);
+}
+
+// ================= الذكاء الاصطناعي (Gemini) =================
+function trimHistory(max) {
+  state.chatHistory = state.chatHistory.slice(-max);
+  while (state.chatHistory.length && state.chatHistory[0].role !== 'user') state.chatHistory.shift();
+}
+
+async function askGemini(userText) {
+  setExpression('thinking');
+  $('subtitleText').textContent = i18n[state.lang].thinking;
+
+  const systemPrompt = `Your name is Golo (جولو / غولو). Your creator is Jovan Marko (جوفان ماركو).
+Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, in 1-2 short sentences, friendly and simple, suitable for a 13-year-old student.
+Do not use emojis or markdown.
+If the user asks you to move or act, append exactly one tag at the end: [CMD:FORWARD], [CMD:BACKWARD], [CMD:LEFT], [CMD:RIGHT], [CMD:STOP], [SERVO:WAVE], [SERVO:NOD], [SERVO:CENTER].`;
+
+  state.chatHistory.push({ role: 'user', parts: [{ text: userText }] });
+  trimHistory(MAX_CHAT_HISTORY);
+
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents: state.chatHistory })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+
+    const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const tag = rawReply.match(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/);
+    const clean = rawReply.replace(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/g, '').trim();
+
+    state.chatHistory.push({ role: 'model', parts: [{ text: rawReply }] });
+    trimHistory(MAX_CHAT_HISTORY);
+
+    if (tag) sendRobotCommand(tag[1]);
+    speakReply(clean || (state.lang === 'ar' ? 'لم أفهم، أعد من فضلك.' : 'I did not get that, please repeat.'));
+  } catch (err) {
+    if (state.chatHistory.at(-1)?.role === 'user') state.chatHistory.pop();
+    setExpression('confused');
+    $('subtitleText').textContent = 'خطأ: ' + err.message;
+    setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3500);
+  }
+}
+
+// ================= النطق =================
+function pickArabicVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const v = speechSynthesis.getVoices() || [];
+  return v.find(x => x.lang === 'ar-EG') || v.find(x => x.lang === 'ar-SA') || v.find(x => x.lang && x.lang.toLowerCase().startsWith('ar')) || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => pickArabicVoice();
+
+function speakReply(text) {
+  $('subtitleText').textContent = text;
+  state.speaking = true;
+  if (recognition && state.isListening) { try { recognition.abort(); } catch (e) {} } // لا يسمع نفسه
+  setExpression('speaking');
+  startMouthWaveform();
+
+  let finished = false;
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    state.speaking = false;
+    setExpression('idle');
+    resumeListening();
+  };
+
+  if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    if (state.lang === 'ar') {
+      const v = pickArabicVoice();
+      if (v) u.voice = v;
+      u.lang = v ? v.lang : 'ar-EG';
+    } else u.lang = 'en-US';
+    u.rate = 1.05;
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+    setTimeout(done, text.length * 120 + 3000); // احتياطي لو لم ينتهِ النطق
+  } else {
+    setTimeout(done, 2200);
+  }
+}
+
+// ================= التعرف على الصوت (استماع مستمر) =================
+let recognition = null;
+
+function initSpeechRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  recognition = new SR();
+  recognition.lang = 'ar-EG';
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 3;
+
+  recognition.onstart = () => {
+    state.isListening = true;
+    $('micBtn').classList.add('mic-on');
+    if (!state.speaking && (state.expression === 'idle')) setExpression('listening');
+    if (state.expression === 'listening') $('subtitleText').textContent = i18n[state.lang].listening;
+  };
+
+  recognition.onresult = (event) => {
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (!event.results[i].isFinal) continue;
+      // نجرب البدائل: لو أي بديل فيه كلمة النداء نستخدمه
+      let best = event.results[i][0].transcript;
+      for (let a = 0; a < event.results[i].length; a++) {
+        const alt = event.results[i][a].transcript;
+        if (hasWakeWord(norm(alt))) { best = alt; break; }
+      }
+      processUserInput(best, true);
+    }
+  };
+
+  recognition.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      state.wantListening = false;
+      showToast('اسمح للمتصفح باستخدام المايك');
+    }
+  };
+
+  recognition.onend = () => {
+    state.isListening = false;
+    if (state.expression === 'listening') setExpression('idle');
+    if (!state.wantListening) $('micBtn').classList.remove('mic-on');
+    resumeListening();
+  };
+}
+
+function resumeListening() {
+  if (!recognition || !state.wantListening || state.speaking || state.isListening) return;
+  setTimeout(() => {
+    if (!state.wantListening || state.speaking || state.isListening) return;
+    try { recognition.start(); } catch (e) {}
+  }, 400);
+}
+
+function toggleListening() {
+  if (!recognition) {
+    toggleQuickText();
+    showToast('المتصفح لا يدعم الصوت، استخدم Chrome أو اكتب هنا');
+    return;
+  }
+  state.wantListening = !state.wantListening;
+  if (state.wantListening) {
+    try { recognition.start(); } catch (e) {}
+    showToast('الاستماع شغّال. نادِ: جولو');
+  } else {
+    try { recognition.stop(); } catch (e) {}
+    $('micBtn').classList.remove('mic-on');
+    $('subtitleText').textContent = i18n[state.lang].idle;
+  }
+}
+
+function toggleQuickText() {
+  const f = $('quickTextForm');
+  f.classList.toggle('hidden');
+  if (!f.classList.contains('hidden')) $('quickTextInput').focus();
+}
+
+function handleTextSubmit(e) {
+  e.preventDefault();
+  const input = $('quickTextInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  processUserInput(text, false); // الكتابة لا تحتاج نداء
+}
+
+// ================= الكاميرا =================
+async function ensureCamera() {
+  const video = $('cameraVideo');
+  if (state.cameraStream) return video;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
+  try {
+    state.cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+    });
+    video.srcObject = state.cameraStream;
+    await video.play();
+    return video;
+  } catch (err) { showToast('اسمح للمتصفح باستخدام الكاميرا'); return null; }
+}
+
+async function captureAndAnalyzeVision() {
+  if (!state.apiKey) { showToast('أضف مفتاح Gemini أولاً'); return; }
+  const video = await ensureCamera();
+  if (!video) return;
+  await new Promise(r => setTimeout(r, 500));
+
+  const canvas = $('cameraCanvas');
+  canvas.width = 480; canvas.height = 360;
+  canvas.getContext('2d').drawImage(video, 0, 0, 480, 360);
+  const base64 = canvas.toDataURL('image/jpeg', 0.65).split(',')[1];
+
+  setExpression('thinking');
+  $('subtitleText').textContent = 'جولو يفحص الصورة...';
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [
+        { text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
+        { inlineData: { mimeType: 'image/jpeg', data: base64 } }
+      ] }] })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    speakReply((data?.candidates?.[0]?.content?.parts?.[0]?.text || 'لم أستطع تمييز المشهد.').trim());
+  } catch (e) {
+    setExpression('confused');
+    $('subtitleText').textContent = 'خطأ: ' + e.message;
+    setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3000);
+  }
+}
+
+// ================= الاتصال بالـ ESP32 =================
+function updateConnectionUI(connected) {
+  state.isConnected = connected;
+  $('hwDot').className = 'w-2.5 h-2.5 rounded-full ' + (connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-rose-500 shadow-[0_0_8px_#f43f5e]');
+  $('hwStatusText').textContent = connected ? i18n[state.lang].connected : i18n[state.lang].disconnected;
+}
+
+// خدمة Nordic UART اللي الـ ESP32 بيعلن عنها
+const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // الموبايل يكتب الأوامر هنا
+
+// الضغط على "غير متصل" فوق = اتصال على طول
+function onStatusTap() {
+  if (state.isConnected) toggleDrawer(true);
+  else connectBluetooth();
+}
+
+async function connectBluetooth() {
+  if (!navigator.bluetooth) {
+    showToast('البلوتوث مش مدعوم هنا، افتح الصفحة في Chrome من رابط https');
+    return;
+  }
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'Golo' }, { services: [BLE_SERVICE] }],
+      optionalServices: [BLE_SERVICE]
+    });
+    if (state.bleDevice && state.bleDevice !== device) {
+      state.bleDevice.removeEventListener('gattserverdisconnected', onBleDisconnected);
+      if (state.bleDevice.gatt.connected) state.bleDevice.gatt.disconnect();
+    }
+    state.bleDevice = device;
+    device.addEventListener('gattserverdisconnected', onBleDisconnected);
+    await openBle();
+    toggleDrawer(false);
+    showToast('تم الاتصال بالروبوت');
+  } catch (e) {
+    if (e.name === 'NotFoundError') return;  // المستخدم قفل القائمة من غير ما يختار
+    appendLog('BLE ERROR: ' + e.message);
+    showToast('فشل الاتصال، قرّب من الروبوت وحاول تاني');
+  }
+}
+
+async function openBle() {
+  const server = await state.bleDevice.gatt.connect();
+  const service = await server.getPrimaryService(BLE_SERVICE);
+  state.bleRx = await service.getCharacteristic(BLE_RX);
+  updateConnectionUI(true);
+  appendLog('BLE CONNECTED -> ' + state.bleDevice.name);
+}
+
+// لو الاتصال وقع، نحاول نرجع لنفس الروبوت لوحدنا (من غير ما تختاره تاني)
+function onBleDisconnected() {
+  state.bleRx = null;
+  updateConnectionUI(false);
+  appendLog('BLE DISCONNECTED');
+  reconnectBle(1);
+}
+
+function reconnectBle(attempt) {
+  if (attempt > 10) { showToast(i18n[state.lang].notConnected); return; }
+  setTimeout(async () => {
+    if (!state.bleDevice || state.isConnected) return;
+    try { await openBle(); showToast('رجع الاتصال بالروبوت'); }
+    catch (e) { reconnectBle(attempt + 1); }
+  }, 3000);
+}
+
+// البلوتوث بيقبل كتابة واحدة في المرة، فبنرتب الأوامر ورا بعض
+let bleQueue = Promise.resolve();
+function bleWrite(text) {
+  const data = new TextEncoder().encode(text + '\n');
+  bleQueue = bleQueue
+    .then(() => state.bleRx && state.bleRx.writeValueWithResponse(data))
+    .catch(e => appendLog('TX ERROR: ' + e.message));
+}
+
+function sendRobotCommand(cmd) {
+  const badge = $('lastCmdBadge');
+  badge.textContent = cmd;
+  badge.classList.remove('hidden');
+  appendLog('TX: ' + cmd);
+  if (state.bleRx && state.isConnected) {
+    bleWrite(cmd);
+  } else {
+    showToast(i18n[state.lang].notConnected);
+  }
+}
+
+function emergencyStop() {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  sendRobotCommand('CMD:STOP');
+  goIdle();
+  showToast('تم إيقاف الروبوت');
+}
+
+function appendLog(line) {
+  const box = $('commandLogBox');
+  const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+  const div = document.createElement('div');
+  div.textContent = `[${time}] ${line}`;
+  box.appendChild(div);
+  while (box.children.length > MAX_LOG_LINES) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function clearLog() { $('commandLogBox').innerHTML = ''; }
+</script>
+</body>
+</html>
