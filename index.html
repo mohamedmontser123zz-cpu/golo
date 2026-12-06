@@ -440,7 +440,19 @@ function parseDirectCommand(normText) {
   return null;
 }
 
-const isIdentityQuestion = t => /(من انت|مين انت|اسمك|من صنعك|مين صنعك|مين عملك|مين صممك|من صممك|who are you|who made you)/.test(t);
+// مين جولو ومين صنعه: بيتقال لما حد يسأل، ولما الروبوت يشتغل ويتوصل
+const ABOUT_GOLO = {
+  ar: 'أنا الروبوت الذكي جولو، صنعني وبرمجني جوفان ماركو.',
+  en: 'I am Golo, the smart robot. I was made and programmed by Jovan Marko.'
+};
+const GREETING = {
+  ar: 'أهلاً! ' + ABOUT_GOLO.ar,
+  en: 'Hello! ' + ABOUT_GOLO.en
+};
+
+// أسئلة زي: مين صنعك؟ مين اللي برمجك؟ انت مين؟ اسمك ايه؟ (بعد تنظيف النص بـ norm)
+const isIdentityQuestion = t =>
+  /(من انت|مين انت|انت مين|انت ايه|اسمك|صنعك|عملك|صممك|برمجك|اخترعك|سواك|بناك|who are you|your name|who (made|built|created|programmed|designed) you)/.test(t);
 
 // ================= معالجة ما يقوله المستخدم =================
 async function processUserInput(rawText, fromVoice) {
@@ -468,9 +480,7 @@ async function processUserInput(rawText, fromVoice) {
 
   if (isIdentityQuestion(commandText)) {
     showExpr('happy');
-    speakReply(state.lang === 'ar'
-      ? 'أنا الروبوت الذكي جولو، وقد صنعني وبرمجني جوفان ماركو.'
-      : 'I am Golo, the smart robot, created and programmed by Jovan Marko.');
+    speakReply(ABOUT_GOLO[state.lang]);
     return;
   }
 
@@ -918,6 +928,18 @@ async function openBle() {
   state.bleRx = await service.getCharacteristic(BLE_RX);
   updateConnectionUI(true);
   appendLog('BLE CONNECTED -> ' + state.bleDevice.name);
+  greetOnConnect();
+}
+
+// لما الروبوت يشتغل ويتوصل: جولو يسلّم بإيده ويعرّف نفسه
+// (مرة واحدة كل 30 ثانية، عشان لو الاتصال وقع ورجع بسرعة ما يكررش)
+let lastGreetTime = 0;
+function greetOnConnect() {
+  if (Date.now() - lastGreetTime < 30000) return;
+  lastGreetTime = Date.now();
+  sendRobotCommand('SERVO:WAVE');
+  showExpr('happy');
+  speakReply(GREETING[state.lang]);
 }
 
 // لو الاتصال وقع، نحاول نرجع لنفس الروبوت لوحدنا (من غير ما تختاره تاني)
