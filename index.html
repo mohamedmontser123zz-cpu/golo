@@ -4,9 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#000000">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
 <title>Golo - الروبوت الذكي جولو</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -199,9 +196,16 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';   // الكلام والأسئلة
 const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';    // الكاميرا (بيفهم الصور)
 const MAX_CHAT_HISTORY = 6;
+const MAX_VISION_MEMORY = 5;  // آخر كام حاجة جولو شافها بالكاميرا يفتكرها
 const AFTER_SPEAK_MS = 1500;  // بعد ما جولو يخلص كلام، يستنى قد إيه قبل ما يسمع تاني
 const MAX_LOG_LINES = 40;
 const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
+
+// ذاكرة الصور: اللي جولو شافه بتتحفظ على الموبايل
+function loadVisionMemory() {
+  try { return JSON.parse(localStorage.getItem('golo_vision_memory') || '[]'); }
+  catch (e) { return []; }
+}
 
 const state = {
   lang: 'ar',
@@ -219,6 +223,7 @@ const state = {
   bleRx: null,       // الخانة اللي بنكتب فيها الأوامر
   isConnected: false,
   chatHistory: [],
+  visionMemory: loadVisionMemory(),   // اللي جولو شافه بالكاميرا
   speakInterval: null,
   cameraStream: null
 };
@@ -486,7 +491,11 @@ async function processUserInput(rawText, fromVoice) {
 
   const direct = parseDirectCommand(commandText);
   if (direct) {
-    if (direct === 'VISION') { captureAndAnalyzeVision(); return; }
+    if (direct === 'VISION') {
+      // الكلام اللي غير كلمة "شوف" هو طلبك من الصورة (مثلاً: شوف ووصف بالتفصيل)
+      captureAndAnalyzeVision(commandText.split(' ').filter(w => !VISION_WORDS.includes(w)).join(' '));
+      return;
+    }
     if (direct.startsWith('EXPR:')) { showExpr(direct.slice(5)); return; }
     sendRobotCommand(direct);
     const names = { 'CMD:FORWARD': 'أتقدم', 'CMD:BACKWARD': 'أرجع', 'CMD:LEFT': 'يسار', 'CMD:RIGHT': 'يمين', 'CMD:STOP': 'توقفت', 'SERVO:WAVE': 'مرحباً!', 'SERVO:NOD': 'حاضر', 'SERVO:CENTER': 'تم' };
@@ -525,10 +534,16 @@ async function askAI(userText) {
   setExpression('thinking');
   $('subtitleText').textContent = i18n[state.lang].thinking;
 
+  // اللي جولو شافه بالكاميرا قبل كده: بيتحط في الـ prompt عشان يفتكره
+  const seen = state.visionMemory.length
+    ? '\nThings you saw through your camera earlier (this is your own memory; use it when the user asks about what you saw):\n' + state.visionMemory.map(m => `- (${m.time}) ${m.text}`).join('\n')
+    : '';
+
   const systemPrompt = `Your name is Golo (جولو / غولو). Your creator is Jovan Marko (جوفان ماركو).
-Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, in 1-2 short sentences, friendly and simple, suitable for a 13-year-old student.
+Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, friendly and simple, suitable for a 13-year-old student.
+Match the length of your answer to the request: for a simple or casual question, reply in one short sentence; for a request to explain a topic (like a science lesson), give a complete, well-organized explanation as long as needed.
 Do not use emojis or markdown.
-If the user asks you to move or act, append exactly one tag at the end: [CMD:FORWARD], [CMD:BACKWARD], [CMD:LEFT], [CMD:RIGHT], [CMD:STOP], [SERVO:WAVE], [SERVO:NOD], [SERVO:CENTER].`;
+If the user asks you to move or act, append exactly one tag at the end: [CMD:FORWARD], [CMD:BACKWARD], [CMD:LEFT], [CMD:RIGHT], [CMD:STOP], [SERVO:WAVE], [SERVO:NOD], [SERVO:CENTER].${seen}`;
 
   state.chatHistory.push({ role: 'user', content: userText });
   trimHistory(MAX_CHAT_HISTORY);
@@ -853,7 +868,15 @@ async function ensureCamera() {
   } catch (err) { showToast('اسمح للمتصفح باستخدام الكاميرا'); return null; }
 }
 
-async function captureAndAnalyzeVision() {
+// يحفظ اللي جولو شافه (آخر MAX_VISION_MEMORY حاجات) على الموبايل
+function saveVisionMemory(text) {
+  state.visionMemory.push({ time: new Date().toLocaleString('en-GB', { hour12: false }), text });
+  state.visionMemory = state.visionMemory.slice(-MAX_VISION_MEMORY);
+  try { localStorage.setItem('golo_vision_memory', JSON.stringify(state.visionMemory)); } catch (e) {}
+}
+
+// request = طلبك من الصورة (فاضي لو ضغطت زرار الكاميرا)
+async function captureAndAnalyzeVision(request = '') {
   if (!state.apiKey) { showToast('أضف مفتاح Groq أولاً'); return; }
   const video = await ensureCamera();
   if (!video) return;
@@ -867,10 +890,14 @@ async function captureAndAnalyzeVision() {
   setExpression('thinking');
   $('subtitleText').textContent = 'جولو يفحص الصورة...';
   try {
+    const task = request
+      ? `طلب المستخدم: "${request}". أجب عن طلبه بالاعتماد على الصورة.`
+      : 'صف ما ترى أمامك: الأشياء والأشخاص والألوان والمكان، وقدّر المسافة التقريبية.';
     const reply = await callGroq([{ role: 'user', content: [
-      { type: 'text', text: 'أنت الروبوت جولو. اذكر بجملة أو جملتين بالعربية ماذا ترى أمامك، وهل يوجد شخص، وقدّر المسافة التقريبية.' },
+      { type: 'text', text: 'أنت الروبوت جولو وهذه صورة من كاميرتك. ' + task + ' اجعل طول الجواب على قدر الطلب: من 4 إلى 7 جمل بالعربية، وكلما طلب المستخدم تفصيلاً أكثر زدت عدد الجمل. لا تستخدم رموزاً تعبيرية ولا تنسيقاً.' },
       { type: 'image_url', image_url: { url: imageUrl } }
     ] }], GROQ_VISION_MODEL);
+    if (reply) saveVisionMemory(reply);   // جولو يفتكر اللي شافه
     speakReply(reply || 'لم أستطع تمييز المشهد.');
   } catch (e) {
     setExpression('confused');
